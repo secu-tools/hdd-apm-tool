@@ -126,21 +126,33 @@ All platforms use the same flags. Run the script for your OS:
 | `-windows` / `-linux` / `-darwin` | Select platform(s); combine freely |
 | `-amd64` / `-arm64` | Select architecture(s); combine freely |
 | `-all` | Build every platform/arch combination |
+| `-native` | Build this host's platform/arch only |
 | `-deb` / `-rpm` | Package linux builds as .deb/.rpm (combine with `-linux`) |
-| `-test` | Run unit tests |
+| `-test` | Run unit tests + fuzz seed corpus |
+| `-integration` / `-teste2e` / `-testsmoke` | No such tests in this project; prints that and exits |
 | `-testscripts` | Run the build scripts against a copy of the tree (slow) |
-| `-coverage` | Run tests with coverage report |
+| `-testall` | Run every suite in order: unit, fuzz seed corpus, build scripts |
+| `-coverage` | Run unit tests with an HTML coverage report |
 | `-clean` | Remove build artifacts |
 
 Example: `./build.sh -linux -arm64` builds linux/arm64 only.
 
 > [!NOTE]
-> With no flags, `build.sh` builds windows+linux for both amd64 and arm64;
-> `build.ps1`/`build.cmd` builds windows+linux for amd64 only. Darwin is
-> always opt-in (`-darwin` or `-all`).
+> With no flags, all three scripts build windows/amd64 + linux/amd64. A platform
+> flag alone builds both architectures, and an architecture flag alone builds all
+> three platforms, darwin included.
 
 All builds are pure Go (`CGO_ENABLED=0`), so any platform can cross-compile
 for any other - no Xcode or native toolchain needed.
+
+### Versioning
+
+- `version/version_base.txt` holds the base semantic version (e.g. `1.0.0`).
+- `version/build_number.txt` holds the number the next build or release takes.
+  With 1006 in the file, the build is `1.0.0.1006` and the file becomes 1007.
+  Test and clean actions take no number.
+- Set `VERSION=1.2.3` or `BUILD_NUMBER=42` to override either for one build. A set
+  build number leaves the file unchanged.
 
 ## Platform Notes
 

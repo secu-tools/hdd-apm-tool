@@ -1,13 +1,12 @@
 # Copyright (c) 2026 Jack L. (Cpt-JackL) (https://jack-l.com)
 # SPDX-License-Identifier: MIT
 name: CI
-run-name: ${{ github.workflow }} - ${{ github.event.head_commit.message }}
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, dev]
   workflow_dispatch:
 
 permissions:
@@ -16,8 +15,6 @@ permissions:
 jobs:
   # ---------------------------------------------------------------
   # Unit tests (Linux, macOS, Windows) -- run via build script.
-  # BUILD_NUMBER is pinned to the current file value so the
-  # test run does not auto-increment the build counter.
   # ---------------------------------------------------------------
   test:
     name: Test (${{ matrix.os }})
@@ -27,51 +24,68 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Run tests (Linux)
+      - name: Run tests (Linux / macOS)
         if: runner.os != 'Windows'
-        run: |
-          chmod +x build.sh
-          BUILD_NUMBER=$(cat version/build_number.txt | tr -cd '0-9')
-          export BUILD_NUMBER
-          ./build.sh -test
+        run: bash ./build.sh -test
 
       - name: Run tests (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $env:BUILD_NUMBER = (Get-Content version/build_number.txt -Raw).Trim() -replace '[^0-9]', ''
-          .\build.ps1 -test
+        run: .\build.ps1 -test
 
   # ---------------------------------------------------------------
-  # Lint: vet, format, ineffassign, misspell, gocognit
+  # Cross-compile every release target
+  # ---------------------------------------------------------------
+  cross-compile:
+    name: Cross-compile
+    # build.yml already does this on a push; it does not run on pull requests.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build every target
+        # Invoked through bash so the job does not depend on the executable bit
+        # surviving however the tree reached the runner.
+        run: bash ./build.sh -all
+
+  # ---------------------------------------------------------------
+  # Lint: vet, format, ineffectual assignments, spelling, complexity
   # ---------------------------------------------------------------
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Vet
         run: |
-          go vet -buildvcs=false ./...
-          go vet -buildvcs=false -tags scripts ./tests/scripts/
+          go vet ./...
+          go vet -tags scripts ./tests/scripts/
 
       - name: Format check
+        shell: bash
         run: |
-          gofmt -l .
-          test -z "$(gofmt -l .)"
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
 
       - name: Install linters
         run: |
@@ -86,8 +100,16 @@ jobs:
         run: misspell -error .
 
       - name: Cognitive complexity
+        shell: bash
         run: |
-          gocognit -over 25 -ignore '_test\.go' ./internal/
+          # Production code only (test helpers and table-driven tests are exempt)
+          # at threshold 25. gocognit exits zero either way, so its output decides.
+          report=$(gocognit -over 25 -ignore '_test\.go' ./internal/)
+          if [ -n "$report" ]; then
+            echo "::error::These functions exceed a cognitive complexity of 25:"
+            echo "$report"
+            exit 1
+          fi
 
   # ---------------------------------------------------------------
   # Vulnerability check (informational -- does not block CI)
@@ -96,9 +118,8 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
